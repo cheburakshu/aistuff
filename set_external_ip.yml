@@ -1,0 +1,10 @@
+---
+- name: Set External IP (Ephemeral) on This GCP Instance
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  roles:
+    - role: gcp_external_ip
+      vars:
+        external_ip_state: present

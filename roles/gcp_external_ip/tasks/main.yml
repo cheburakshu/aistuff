@@ -1,0 +1,11 @@
+---
+- name: Gather GCP instance metadata and current External IP state
+  ansible.builtin.include_tasks: get_state.yml
+
+- name: Ensure External IP is set to Ephemeral
+  ansible.builtin.include_tasks: set_ip.yml
+  when: external_ip_state == "present"
+
+- name: Ensure External IP is set to None
+  ansible.builtin.include_tasks: unset_ip.yml
+  when: external_ip_state == "absent"

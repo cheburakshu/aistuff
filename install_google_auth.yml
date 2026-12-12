@@ -1,0 +1,8 @@
+---
+- name: Install Google Auth Python Library on This GCP Instance
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  roles:
+    - role: google_auth

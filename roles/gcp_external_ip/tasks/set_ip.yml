@@ -1,0 +1,68 @@
+---
+- name: Set External IP to Ephemeral
+  ansible.builtin.uri:
+    url: >-
+      https://compute.googleapis.com/compute/v1/projects/{{ gcp_project }}/zones/{{ gcp_zone }}/instances/{{ instance_name }}/addAccessConfig?networkInterface={{ network_interface }}
+    method: POST
+    headers:
+      Authorization: "Bearer {{ gcp_token }}"
+    body_format: json
+    body:
+      type: "ONE_TO_ONE_NAT"
+      name: "External NAT"
+    status_code: 200
+  register: add_ip_op
+  changed_when: true
+  when: not has_public_ip
+
+- name: Wait for External IP assignment to complete
+  ansible.builtin.uri:
+    url: "{{ add_ip_op.json.selfLink }}"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ gcp_token }}"
+    status_code: 200
+  register: op_status
+  until: op_status.json.status == "DONE"
+  retries: 15
+  delay: 2
+  when: not has_public_ip and not ansible_check_mode
+
+- name: Fetch newly assigned External IP
+  google.cloud.gcp_compute_instance_info:
+    project: "{{ gcp_project }}"
+    zone: "{{ gcp_zone }}"
+    filters:
+      - "name = {{ instance_name }}"
+    auth_kind: machineaccount
+  register: updated_instance_info
+  when: not has_public_ip and not ansible_check_mode
+
+- name: Set External IP fact
+  ansible.builtin.set_fact:
+    external_ip: >-
+      {{
+        (current_access_configs[0].natIP
+        if has_public_ip
+        else updated_instance_info.resources[0].networkInterfaces[0].accessConfigs[0].natIP) | trim
+      }}
+  when: has_public_ip or not ansible_check_mode
+
+- name: Derive public GCP FQDN from External IP
+  ansible.builtin.set_fact:
+    external_fqdn: "{{ external_ip.split('.') | reverse | join('.') }}.bc.googleusercontent.com"
+  when: external_ip is defined
+
+- name: Display dry-run message
+  ansible.builtin.debug:
+    msg: "[DRY RUN] Would set External IP for {{ instance_name }} to Ephemeral."
+  when: ansible_check_mode and not has_public_ip
+
+- name: Display External IP and FQDN
+  ansible.builtin.debug:
+    msg:
+      - "Instance: {{ instance_name }}"
+      - "Status: {{ 'Already set (no change)' if has_public_ip else 'Newly assigned' }}"
+      - "External IP: {{ external_ip }}"
+      - "External FQDN: {{ external_fqdn }}"
+  when: external_ip is defined

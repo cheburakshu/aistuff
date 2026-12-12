@@ -1,0 +1,59 @@
+---
+- name: Fetch project ID from GCP metadata server
+  ansible.builtin.uri:
+    url: "http://metadata.google.internal/computeMetadata/v1/project/project-id"
+    headers:
+      Metadata-Flavor: "Google"
+    return_content: true
+  register: meta_project
+  check_mode: false
+
+- name: Fetch zone from GCP metadata server
+  ansible.builtin.uri:
+    url: "http://metadata.google.internal/computeMetadata/v1/instance/zone"
+    headers:
+      Metadata-Flavor: "Google"
+    return_content: true
+  register: meta_zone
+  check_mode: false
+
+- name: Fetch instance name from GCP metadata server
+  ansible.builtin.uri:
+    url: "http://metadata.google.internal/computeMetadata/v1/instance/name"
+    headers:
+      Metadata-Flavor: "Google"
+    return_content: true
+  register: meta_name
+  check_mode: false
+
+- name: Fetch OAuth2 access token from GCP metadata server
+  ansible.builtin.uri:
+    url: "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
+    headers:
+      Metadata-Flavor: "Google"
+    return_content: true
+  register: meta_token
+  no_log: true
+  check_mode: false
+
+- name: Set instance identity facts
+  ansible.builtin.set_fact:
+    gcp_project: "{{ meta_project.content | trim }}"
+    gcp_zone: "{{ (meta_zone.content | trim).split('/')[-1] }}"
+    instance_name: "{{ meta_name.content | trim }}"
+    gcp_token: "{{ (meta_token.content | from_json).access_token }}"
+  no_log: true
+
+- name: Get current instance details via google.cloud collection
+  google.cloud.gcp_compute_instance_info:
+    project: "{{ gcp_project }}"
+    zone: "{{ gcp_zone }}"
+    filters:
+      - "name = {{ instance_name }}"
+    auth_kind: machineaccount
+  register: instance_info
+
+- name: Check current External IP state
+  ansible.builtin.set_fact:
+    current_access_configs: "{{ instance_info.resources[0].networkInterfaces[0].accessConfigs | default([]) }}"
+    has_public_ip: "{{ (instance_info.resources[0].networkInterfaces[0].accessConfigs | default([])) | length > 0 }}"

@@ -1,0 +1,36 @@
+---
+- name: Set External IP to None
+  ansible.builtin.uri:
+    url: >-
+      https://compute.googleapis.com/compute/v1/projects/{{ gcp_project }}/zones/{{ gcp_zone }}/instances/{{ instance_name }}/deleteAccessConfig?accessConfig={{ current_access_configs[0].name | urlencode }}&networkInterface={{ network_interface }}
+    method: POST
+    headers:
+      Authorization: "Bearer {{ gcp_token }}"
+    status_code: 200
+  register: del_ip_op
+  changed_when: true
+  when: has_public_ip
+
+- name: Wait for External IP removal to complete
+  ansible.builtin.uri:
+    url: "{{ del_ip_op.json.selfLink }}"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ gcp_token }}"
+    status_code: 200
+  register: del_op_status
+  until: del_op_status.json.status == "DONE"
+  retries: 15
+  delay: 2
+  when: has_public_ip and not ansible_check_mode
+
+- name: Display result
+  ansible.builtin.debug:
+    msg: >-
+      {%- if not has_public_ip -%}
+        External IP for {{ instance_name }} is already None (no change).
+      {%- elif ansible_check_mode -%}
+        [DRY RUN] Would set External IP for {{ instance_name }} to None.
+      {%- else -%}
+        External IP for {{ instance_name }} has been set to None.
+      {%- endif -%}
